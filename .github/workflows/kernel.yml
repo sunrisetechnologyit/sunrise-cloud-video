@@ -1,0 +1,60 @@
+name: kernel
+run-name: "${{ inputs.slug }} ${{ inputs.tag }}"
+# UN LAVORO = UNA MACCHINA (come un lavoro Kaggle). Nessun codice del programma ne' chiavi qui: pacchetto e script arrivano CIFRATI nella release del giro;
+# la chiave e' il segreto CHIAVE_LAVORO del solo giro. Quante ne chiede il programma, tante partono (oltre il limite del piano restano in coda da sole).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release del giro"
+        required: true
+      slug:
+        description: "nome del lavoro"
+        required: true
+      fonti:
+        description: "pezzi di altri lavori (JSON)"
+        required: true
+        default: "[]"
+      filtro:
+        description: "quali file delle fonti servono (espressione regolare)"
+        required: false
+        default: ""
+permissions:
+  contents: write
+jobs:
+  lavoro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      TAG: ${{ inputs.tag }}
+      SLUG: ${{ inputs.slug }}
+      FONTI: ${{ inputs.fonti }}
+      FILTRO: ${{ inputs.filtro }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cartelle di Kaggle
+        run: sudo mkdir -p /kaggle/tmp /kaggle/working /kaggle/input && sudo chown -R "$USER" /kaggle
+      - name: Pacchetto e script (decifrati)
+        env:
+          CHIAVE: ${{ secrets.CHIAVE_LAVORO }}
+        run: |
+          mkdir w && cd w
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "pacchetto.enc" --pattern "$SLUG.script.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHIAVE -in pacchetto.enc -out pacchetto.zip && rm pacchetto.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHIAVE -in "$SLUG.script.enc" -out script.py && rm "$SLUG.script.enc"
+          unzip -q pacchetto.zip && rm pacchetto.zip
+      - name: Librerie
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libimage-exiftool-perl xz-utils > /dev/null
+          pip install --quiet numpy scipy opencv-python-headless pillow soundfile kaggle six truststore imageio-ffmpeg
+          pip install --quiet rembg onnxruntime || true
+      - name: Lavoro
+        working-directory: w
+        run: python -u runner.py esegui "$SLUG" "$FONTI" "$FILTRO"
+      - name: Risultati nella release
+        if: always()
+        working-directory: w
+        run: python -u runner.py carica "$SLUG"
