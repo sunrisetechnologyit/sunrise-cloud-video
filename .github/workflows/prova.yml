@@ -1,0 +1,28 @@
+name: prova
+# Prova della catena pubblica: il pacchetto arriva CIFRATO (release), la chiave e' un segreto del solo avvio; qui non c'e' codice del programma.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release con pacchetto.enc"
+        required: true
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Macchina
+        run: |
+          echo "core: $(nproc)"; free -g | head -2; python3 --version; (ffmpeg -version | head -1) || true; df -h / | tail -1
+      - name: Scarica e decifra
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIAVE: ${{ secrets.CHIAVE_LAVORO }}
+        run: |
+          t0=$(date +%s)
+          gh release download "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" --pattern "pacchetto.enc"
+          t1=$(date +%s)
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHIAVE -in pacchetto.enc -out pacchetto.bin
+          t2=$(date +%s)
+          ls -l pacchetto.bin; sha256sum pacchetto.bin | cut -c1-16
+          echo "scaricato in $((t1-t0)) s, decifrato in $((t2-t1)) s"
