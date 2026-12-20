@@ -1,5 +1,6 @@
 name: kernel
 run-name: "${{ inputs.slug }} ${{ inputs.tag }}"
+# Repository PUBBLICO: input, titoli e log non devono dire quale video e': nome del lavoro anonimo, fonti/filtro e dettagli solo nei file cifrati.
 # UN LAVORO = UNA MACCHINA (come un lavoro Kaggle). Nessun codice del programma ne' chiavi qui: pacchetto e script arrivano CIFRATI nella release del giro;
 # la chiave e' il segreto CHIAVE_LAVORO del solo giro. Quante ne chiede il programma, tante partono (oltre il limite del piano restano in coda da sole).
 on:
@@ -9,16 +10,8 @@ on:
         description: "release del giro"
         required: true
       slug:
-        description: "nome del lavoro"
+        description: "nome anonimo del lavoro"
         required: true
-      fonti:
-        description: "pezzi di altri lavori (JSON)"
-        required: true
-        default: "[]"
-      filtro:
-        description: "quali file delle fonti servono (espressione regolare)"
-        required: false
-        default: ""
 permissions:
   contents: write
 jobs:
@@ -28,8 +21,6 @@ jobs:
     env:
       TAG: ${{ inputs.tag }}
       SLUG: ${{ inputs.slug }}
-      FONTI: ${{ inputs.fonti }}
-      FILTRO: ${{ inputs.filtro }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/setup-python@v5
@@ -42,9 +33,10 @@ jobs:
           CHIAVE: ${{ secrets.CHIAVE_LAVORO }}
         run: |
           mkdir w && cd w
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "pacchetto.enc" --pattern "$SLUG.script.enc"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "pacchetto.enc" --pattern "$SLUG.script.enc" --pattern "$SLUG.cfg.enc"
           openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHIAVE -in pacchetto.enc -out pacchetto.zip && rm pacchetto.enc
           openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHIAVE -in "$SLUG.script.enc" -out script.py && rm "$SLUG.script.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHIAVE -in "$SLUG.cfg.enc" -out cfg.json && rm "$SLUG.cfg.enc"
           unzip -q pacchetto.zip && rm pacchetto.zip
       - name: Librerie
         run: |
@@ -53,7 +45,7 @@ jobs:
           pip install --quiet rembg onnxruntime || true
       - name: Lavoro
         working-directory: w
-        run: python -u runner.py esegui "$SLUG" "$FONTI" "$FILTRO"
+        run: python -u runner.py esegui "$SLUG"
       - name: Risultati nella release
         if: always()
         working-directory: w
